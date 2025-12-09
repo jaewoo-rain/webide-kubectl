@@ -1,0 +1,13 @@
+# Docker 이미지에 복사하지 않을 파일 및 폴더
+
+# 1. 로컬 의존성 폴더 (가장 중요!)
+node_modules
+
+# 2. 빌드 결과물
+build
+dist
+
+# 3. 기타 (IDE 설정, 환경변수)
+.idea
+.vscode
+.env
