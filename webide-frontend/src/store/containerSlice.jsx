@@ -8,7 +8,7 @@ export const loadProjects = createAsyncThunk(
     async (_, { getState }) => {
         const { token } = getState().user;
         if (!token) return [];
-        const res = await axios.get(`${fastBase}/fastapi/containers/my`, {
+        const res = await axios.get(`${fastBase}/containers/my`, {
             headers: { Authorization: `Bearer ${token}` },
         });
         const projects = res.data || [];
@@ -17,7 +17,7 @@ export const loadProjects = createAsyncThunk(
         const enrichedProjects = await Promise.all(projects.map(async (p) => {
             try {
                 const shortCid = p.containerId || p.containerName || p.id;
-                const urlsRes = await axios.get(`${fastBase}/fastapi/containers/${shortCid}/urls`, {
+                const urlsRes = await axios.get(`${fastBase}/containers/${shortCid}/urls`, {
                     headers: { Authorization: `Bearer ${token}` },
                 });
                 return { ...p, fullCid: urlsRes.data.cid };

@@ -12,11 +12,13 @@ import { useNavigate, useParams } from "react-router-dom";
 import { setContainer, updateContainerUrls, loadProjects, resetCurrentContainer } from "../store/containerSlice";
 import { initializeProject, resetProject } from '../store/projectSlice';
 import config from "../store/config";
+import axios from "axios";
 
 export default function IdePage() {
     const navigate = useNavigate();
     const dispatch = useDispatch();
     const { cid: cidFromUrl } = useParams();
+
 
     const fastBase = config.fastapiUrl
 
@@ -53,11 +55,10 @@ export default function IdePage() {
         (async () => {
             try {
                 // 컨테이너 정보 불러오기
-                const res = await fetch(`${fastBase}/containers/${cidFromUrl}/urls`, {
-                    headers: { Authorization: `Bearer ${token}` },
+                const res = await axios.get(`${window.location.origin}/${fastBase}/containers/${cidFromUrl}/urls`, {
+                    headers: { Authorization: `Bearer ${token}` }
                 });
-                if (!res.ok) throw new Error(await res.text());
-                const data = await res.json();
+                const data = res.data;
 
                 dispatch(setContainer({
                     cid: data.cid,
@@ -122,48 +123,65 @@ export default function IdePage() {
         term.loadAddon(fitAddon);
         fitRef.current = fitAddon;
 
-        term.open(termRef.current);
-        fitAddon.fit();
-        term.write("\r\n🔧 xterm ready. Connecting...\r\n");
+        let ws; // 소켓 변수를 바깥으로 뺍니다.
 
-        const ws = new WebSocket(current.wsUrl);
+        // ✅ 핵심: 모든 실행을 0.1~0.2초 뒤로 늦춥니다. (DOM 확보 시간)
+        setTimeout(() => {
+            if (!termRef.current) return;
 
-        ws.onopen = () => {
-            if (term) {
-                term.write("🟢 WebSocket connected.\r\n");
-                term.onData((data) => ws.send(data));
-            }
-        };
+            // 1. 터미널 오픈
+            term.open(termRef.current);
 
-        ws.onmessage = (e) => {
             try {
-                const msg = JSON.parse(e.data);
-                if (msg?.sid) {
-                    setSid(msg.sid);
-                    if (term) term.write(`(session: ${msg.sid})\r\n`);
-                    return;
-                }
-            } catch { }
-            if (term) term.write(e.data);
-        };
+                fitAddon.fit();
+            } catch (e) {
+                console.warn("Initial fit failed:", e);
+            }
 
-        ws.onerror = (err) => {
-            console.error("[WS] error:", err);
-            if (term) term.write("\r\n🔴 WebSocket error. Check server logs / wsUrl.\r\n");
-        };
+            term.write("\r\n🔧 xterm ready. Connecting...\r\n");
 
-        const onResize = () => fitAddon.fit();
+            // 2. 소켓 연결 시작 (터미널 오픈 이후에 실행)
+            const protocol = window.location.protocol === "https:" ? "wss://" : "ws://";
+            const fullWsUrl = `${protocol}${window.location.host}${current.wsUrl}`;
+            ws = new WebSocket(fullWsUrl);
+
+            ws.onopen = () => {
+                term.write("🟢 WebSocket connected.\r\n");
+                term.onData((data) => {
+                    if (ws.readyState === WebSocket.OPEN) ws.send(data);
+                });
+            };
+
+            ws.onmessage = (e) => {
+                try {
+                    const msg = JSON.parse(e.data);
+                    if (msg?.sid) {
+                        setSid(msg.sid);
+                        term.write(`(session: ${msg.sid})\r\n`);
+                        return;
+                    }
+                } catch { }
+                term.write(e.data);
+            };
+
+            ws.onerror = (err) => {
+                console.error("[WS] error:", err);
+                term.write("\r\n🔴 WebSocket error. Check Nginx timeouts.\r\n");
+            };
+        }, 200);
+
+        const onResize = () => {
+            if (fitRef.current) fitRef.current.fit();
+        };
         window.addEventListener("resize", onResize);
 
         return () => {
             window.removeEventListener("resize", onResize);
-            ws.close();
-            if (term) {
-                term.dispose();
-                term = null;
-            }
+            if (ws) ws.close();
+            term.dispose();
         };
     }, [current?.wsUrl]);
+
 
     // Rest of the component...
     const { tree, fileMap } = useSelector((state) => state.project);
@@ -178,7 +196,7 @@ export default function IdePage() {
         const code = fileMap[activeFileId]?.content || "";
 
         try {
-            const res = await fetch("/fastapi/save", {
+            const res = await fetch(`${fastBase}/save`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -192,14 +210,6 @@ export default function IdePage() {
                     container_id: current.cid,
                 }),
             });
-
-            if (!res.ok) {
-                const errData = await res.json();
-                console.error("Save failed:", res.status, errData);
-                alert(`저장 실패 (${res.status}): ${errData.detail || '알 수 없는 오류'}`);
-                return;
-            }
-
             alert("코드가 성공적으로 저장되었습니다.");
 
         } catch (e) {
