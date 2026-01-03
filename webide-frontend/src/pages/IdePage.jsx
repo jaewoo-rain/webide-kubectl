@@ -48,7 +48,7 @@ export default function IdePage() {
     useEffect(() => {
         if (!isLoggedIn || !cidFromUrl) return;
 
-        // if (current?.cid !== cidFromUrl) {
+        // if (current?.cid !== cidFromUrl) {   
         dispatch(resetCurrentContainer());
         dispatch(resetProject());
 
@@ -71,7 +71,6 @@ export default function IdePage() {
                 navigate("/");
             }
         })();
-        // }
     }, [isLoggedIn, cidFromUrl, token, navigate, dispatch]);
 
     // Initialize project files when container is set
@@ -108,6 +107,7 @@ export default function IdePage() {
             console.log("WS URL >>>", current.wsUrl);
         }
     }, [current?.wsUrl]);
+
     // xterm + WebSocket 초기화
     useEffect(() => {
         if (!current?.wsUrl) return;
@@ -119,13 +119,14 @@ export default function IdePage() {
             scrollback: 5000,
             convertEol: true,
         });
+
         const fitAddon = new FitAddon();
         term.loadAddon(fitAddon);
         fitRef.current = fitAddon;
 
         let ws; // 소켓 변수를 바깥으로 뺍니다.
 
-        // ✅ 핵심: 모든 실행을 0.1~0.2초 뒤로 늦춥니다. (DOM 확보 시간)
+        // 모든 실행을 0.1~0.2초 뒤로 늦춥니다. (DOM 확보 시간)
         setTimeout(() => {
             if (!termRef.current) return;
 
@@ -147,9 +148,16 @@ export default function IdePage() {
 
             ws.onopen = () => {
                 term.write("🟢 WebSocket connected.\r\n");
+
+                // 터미널에서 입력한 데이터를 백엔드로 전송하는 이벤트 연결
                 term.onData((data) => {
-                    if (ws.readyState === WebSocket.OPEN) ws.send(data);
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(data);
+                    }
                 });
+
+                // 프롬프트를 깨우기 위해 엔터값 한 번 전송
+                ws.send("\n");
             };
 
             ws.onmessage = (e) => {
