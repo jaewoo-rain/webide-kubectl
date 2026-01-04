@@ -1,0 +1,123 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: webide-net
+
+---
+# 1. RBAC (오케스트레이터가 Pod를 생성할 권한 부여)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: webide-ba
+  namespace: webide-net
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: webide-manager-role
+  namespace: webide-net
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/exec", "services"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: webide-manager-binding
+  namespace: webide-net
+subjects:
+  - kind: ServiceAccount
+    name: webide-ba
+    namespace: webide-net
+roleRef:
+  kind: Role
+  name: webide-manager-role
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# 2. Orchestrator (백엔드 배포)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webide-orchestrator
+  namespace: webide-net
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: webide-orchestrator
+  template:
+    metadata:
+      labels:
+        app: webide-orchestrator
+    spec:
+      serviceAccountName: webide-ba
+      containers:
+        - name: orchestrator
+          image: ehgus8910/webide-orchestrator:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+          env:
+            # K8s 내부에서 실행될 때는 ServiceAccount를 사용하므로 KUBECONFIG 환경변수가 필요 없음
+            - name: NAMESPACE
+              value: "webide-net"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webide-orchestrator-svc
+  namespace: webide-net
+spec:
+  type: NodePort
+  selector:
+    app: webide-orchestrator
+  ports:
+    - protocol: TCP
+      port: 8000
+      targetPort: 8000
+      nodePort: 30080 # MVP 편의를 위해 고정 포트 사용
+
+---
+# 3. Frontend (프론트엔드 배포)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webide-frontend
+  namespace: webide-net
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: webide-frontend
+  template:
+    metadata:
+      labels:
+        app: webide-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: ehgus8910/webide-frontend:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webide-frontend-svc
+  namespace: webide-net
+spec:
+  type: NodePort
+  selector:
+    app: webide-frontend
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
+      nodePort: 30090 # 30088 포트 충돌로 인해 30090으로 변경

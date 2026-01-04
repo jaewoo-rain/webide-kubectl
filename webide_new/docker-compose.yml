@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  orchestrator:
+    build: ./orchestrator
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mount Host Kubeconfig to Container
+      - /home/jcolab/.kube/config:/root/.kube/config
+    environment:
+      - KUBECONFIG=/root/.kube/config
+    restart: always
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    restart: always
